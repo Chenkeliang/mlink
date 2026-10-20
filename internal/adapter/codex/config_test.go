@@ -60,6 +60,24 @@ func TestRemoveOwnedHooksPreservesOtherHooks(t *testing.T) {
 	}
 }
 
+func TestPlannedContextLimitAccommodatesBoundedHookOutput(t *testing.T) {
+	planned, err := PlanHooks(nil, "/Users/test/.local/bin/mlink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Hooks map[string][]hookMatcher `json:"hooks"`
+	}
+	if err := json.Unmarshal(planned, &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []string{"SessionStart", "UserPromptSubmit"} {
+		if limit := document.Hooks[event][0].Hooks[0].AdditionalContextLimit; limit < 6000 {
+			t.Fatalf("%s preview limit %d can spill the hook's bounded 6000-byte context", event, limit)
+		}
+	}
+}
+
 func readFixture(t *testing.T, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))

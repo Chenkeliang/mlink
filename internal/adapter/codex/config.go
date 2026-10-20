@@ -44,10 +44,12 @@ func PlanHooks(existing []byte, binaryPath string) ([]byte, error) {
 		switch event {
 		case "SessionStart":
 			matcher.Matcher = "startup|resume|clear|compact"
-			matcher.Hooks[0].AdditionalContextLimit = 1200
+			// The formatter caps bytes; using that ceiling also bounds tokens
+			// without spilling the already-budgeted context into a preview.
+			matcher.Hooks[0].AdditionalContextLimit = 6000
 			matcher.Hooks[0].StatusMessage = "Loading MLink memory"
 		case "UserPromptSubmit":
-			matcher.Hooks[0].AdditionalContextLimit = 1200
+			matcher.Hooks[0].AdditionalContextLimit = 6000
 			matcher.Hooks[0].StatusMessage = "Recalling MLink memory"
 		}
 		encoded, err := json.Marshal(matcher)
