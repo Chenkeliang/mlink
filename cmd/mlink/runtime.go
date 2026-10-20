@@ -252,7 +252,7 @@ func defaultDependencies(stdin io.Reader, stdout, stderr io.Writer) (cli.Depende
 	dependencies.RunCodexHook = func(ctx context.Context, event string) error {
 		return codex.Handle(ctx, event, stdin, stdout, adapterclient.Client{
 			SocketPath: paths.Socket, AdapterID: "codex", RecallTimeout: 800 * time.Millisecond, CaptureTimeout: 2 * time.Second,
-		})
+		}, codex.FileTurnSkips{Dir: filepath.Join(paths.Run, "codex-skipped-turns")})
 	}
 	dependencies.RunCursorHook = func(ctx context.Context, event string) error {
 		return cursoradapter.Handle(ctx, event, stdin, stdout, adapterclient.Client{

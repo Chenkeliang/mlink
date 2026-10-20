@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"mlink/internal/memorycontext"
 	"mlink/internal/model"
 )
 
@@ -105,6 +106,10 @@ func (p *Provider) Recall(ctx context.Context, request model.RecallRequest) (mod
 	if strings.TrimSpace(request.Query) == "" {
 		return model.ContextBundle{}, errors.New("recall query is empty")
 	}
+	request.Query = memorycontext.Query(request.Query)
+	if request.Query == "" {
+		return model.ContextBundle{}, nil
+	}
 
 	limit := request.MaxItems
 	if limit <= 0 {
@@ -127,7 +132,7 @@ func (p *Provider) Recall(ctx context.Context, request model.RecallRequest) (mod
 	if p.skills != nil {
 		skillResults = make(chan recallResult, 1)
 		go func() {
-			items, err := p.skills.recall(ctx, request, min(limit, maximumSkillRecallItems))
+			items, err := p.skills.recallCandidates(ctx, request, min(limit, maximumSkillRecallItems), 20)
 			skillResults <- recallResult{items: items, err: err}
 		}()
 	}
@@ -141,8 +146,10 @@ func (p *Provider) Recall(ctx context.Context, request model.RecallRequest) (mod
 	}
 	bundle := model.ContextBundle{}
 	seen := make(map[string]struct{}, limit)
-	appendUniqueItems(&bundle, seen, skills.items, limit)
+	firstSkill := min(1, len(skills.items))
+	appendUniqueItems(&bundle, seen, skills.items[:firstSkill], limit)
 	appendUniqueItems(&bundle, seen, l1.items, limit)
+	appendUniqueItems(&bundle, seen, skills.items[firstSkill:], limit)
 	if skills.err != nil {
 		bundle.Partial = true
 		bundle.Warnings = append(bundle.Warnings, "Skill recall unavailable")

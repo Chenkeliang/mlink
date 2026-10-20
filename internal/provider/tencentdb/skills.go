@@ -3,11 +3,13 @@ package tencentdb
 import (
 	"context"
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"mlink/internal/memorycontext"
 	"mlink/internal/model"
 )
 
@@ -105,6 +107,21 @@ func (s *skillLifecycle) captureTurn(ctx context.Context, identity model.Identit
 }
 
 func (s *skillLifecycle) recall(ctx context.Context, request model.RecallRequest, limit int) ([]model.ContextItem, error) {
+	// Corrections retain their original candidate lookup and full historical text.
+	return s.recallCandidates(ctx, request, limit, limit)
+}
+
+type skillSearchHit struct {
+	SkillID     string  `json:"skill_id"`
+	Name        string  `json:"name"`
+	Description string  `json:"description"`
+	Version     int     `json:"version"`
+	CreatedAtMS int64   `json:"created_at_ms"`
+	UpdatedAtMS int64   `json:"updated_at_ms"`
+	Score       float64 `json:"score"`
+}
+
+func (s *skillLifecycle) recallCandidates(ctx context.Context, request model.RecallRequest, limit, candidateLimit int) ([]model.ContextItem, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -113,20 +130,16 @@ func (s *skillLifecycle) recall(ctx context.Context, request model.RecallRequest
 		"agent_id": request.Identity.AgentID,
 		"user_id":  request.Identity.UserID,
 		"query":    compactUTF16(request.Query, officialSearchQueryUnits),
-		"top_k":    limit,
+		"top_k":    candidateLimit,
 	}
 	var searched struct {
-		Items []struct {
-			SkillID     string  `json:"skill_id"`
-			Name        string  `json:"name"`
-			Version     int     `json:"version"`
-			CreatedAtMS int64   `json:"created_at_ms"`
-			UpdatedAtMS int64   `json:"updated_at_ms"`
-			Score       float64 `json:"score"`
-		} `json:"items"`
+		Items []skillSearchHit `json:"items"`
 	}
 	if err := s.client.post(ctx, "/v3/skill/search", searchBody, &searched); err != nil {
 		return nil, err
+	}
+	if candidateLimit > limit {
+		searched.Items = rankSkillHits(request.Query, searched.Items)
 	}
 	items := make([]model.ContextItem, 0, min(limit, len(searched.Items)))
 	for _, hit := range searched.Items {
@@ -164,6 +177,18 @@ func (s *skillLifecycle) recall(ctx context.Context, request model.RecallRequest
 		})
 	}
 	return items, nil
+}
+
+func rankSkillHits(query string, hits []skillSearchHit) []skillSearchHit {
+	score := func(hit skillSearchHit) int {
+		return memorycontext.Match(query, hit.Name+" "+hit.Description)
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return score(hits[i]) > score(hits[j]) })
+	end := 0
+	for end < len(hits) && score(hits[end]) > 0 {
+		end++
+	}
+	return hits[:end]
 }
 
 func (s *skillLifecycle) schedule(identity model.IdentityScope) {
