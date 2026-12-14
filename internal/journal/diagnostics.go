@@ -9,6 +9,21 @@ import (
 	"time"
 )
 
+// FailureCode never includes message content, identity fields or provider errors.
+func FailureCode(err error) string {
+	var code interface{ Code() int }
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.As(err, &code):
+		return fmt.Sprintf("sqlite_%d", code.Code())
+	default:
+		return "unknown"
+	}
+}
+
 type QueueStatus struct {
 	Queued    int `json:"queued"`
 	Retrying  int `json:"retrying"`

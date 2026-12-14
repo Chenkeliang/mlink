@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"mlink/internal/memorycontext"
 	"mlink/internal/model"
 	"mlink/internal/provider/manifest"
 	"mlink/internal/provider/protocol"
@@ -109,6 +110,12 @@ func (h *ServerHandler) Recall(ctx context.Context, params protocol.RecallParams
 	bundle, err := provider.Recall(ctx, params.Request)
 	if err != nil {
 		return model.ContextBundle{}, mapProviderError(err)
+	}
+	// Bound before JSON-RPC encoding. The host validates item and frame
+	// sizes before the adapter ever sees the bundle.
+	for i := range bundle.Items {
+		item := &bundle.Items[i]
+		item.Text = memorycontext.Passage(params.Request.Query, item.Text)
 	}
 	return bundle, nil
 }

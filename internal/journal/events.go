@@ -422,6 +422,26 @@ func (s *Store) EnqueueTurn(ctx context.Context, envelope Envelope) (Event, bool
 	if err != nil {
 		return Event{}, false, fmt.Errorf("insert journal event: %w", err)
 	}
+	// Some adapters observe the prompt first, then submit both messages in
+	// one request. Retire only that exact observation in the same transaction.
+	messages := envelope.Turn.Messages
+	if len(messages) == 2 && messages[0].Role == "user" && messages[1].Role == "assistant" &&
+		strings.TrimSpace(messages[0].Content) != "" && strings.TrimSpace(messages[1].Content) != "" {
+		_, err = tx.ExecContext(ctx, `DELETE FROM turn_fragments
+			WHERE adapter_id=? AND connection_id=? AND tenant_id=? AND agent_id=? AND user_id=?
+			AND session_id=? AND turn_id=? AND role='user' AND actor_digest=? AND content_hash=?
+			AND provider_id=? AND provider_version=? AND config_revision=?
+			AND NOT EXISTS (SELECT 1 FROM turn_fragments a WHERE
+				(a.adapter_id,a.connection_id,a.tenant_id,a.agent_id,a.user_id,a.session_id,a.turn_id,a.role)=
+				(turn_fragments.adapter_id,turn_fragments.connection_id,turn_fragments.tenant_id,
+				turn_fragments.agent_id,turn_fragments.user_id,turn_fragments.session_id,turn_fragments.turn_id,'assistant'))`,
+			envelope.AdapterID, envelope.Route.ConnectionID, identity.TenantID, identity.AgentID, identity.UserID,
+			identity.SessionID, identity.TurnID, envelope.Turn.ActorDigest, hashBytes([]byte(messages[0].Content)),
+			envelope.Route.ProviderID, envelope.Route.ProviderVersion, envelope.Route.ConfigRevision)
+		if err != nil {
+			return Event{}, false, fmt.Errorf("retire submitted prompt: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return Event{}, false, fmt.Errorf("commit journal event: %w", err)
 	}

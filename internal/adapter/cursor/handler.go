@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"mlink/internal/memorycontext"
 	"mlink/internal/broker"
+	"mlink/internal/memorycontext"
 	"mlink/internal/model"
 )
 
@@ -60,7 +60,8 @@ func Handle(ctx context.Context, eventName string, stdin io.Reader, stdout io.Wr
 	}
 	switch eventName {
 	case "sessionStart":
-		bundle := recallFailOpen(ctx, client, broker.RecallInput{Query: "relevant user preferences and active project context"})
+		query := memorycontext.ProjectQuery(input.WorkspaceRoots...)
+		bundle := recallFailOpen(ctx, client, broker.RecallInput{Query: query})
 		output := map[string]any{}
 		if contextText := formatMemoryContext(bundle); contextText != "" {
 			output["additional_context"] = contextText

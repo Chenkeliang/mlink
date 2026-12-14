@@ -163,28 +163,37 @@ func (p *Provider) Recall(ctx context.Context, request model.RecallRequest) (mod
 		items []model.ContextItem
 		err   error
 	}
+	// Shared documents are optional and can be very large. Reserve time
+	// inside the 800 ms hook deadline for the primary search and IPC.
+	sharedCtx, cancelShared := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancelShared()
 	results := make(chan sharedResult, 2)
 	remaining := limit - len(bundle.Items)
 	go func() {
-		items, err := p.recallL2(ctx, request, remaining)
+		items, err := p.recallL2(sharedCtx, request, remaining)
 		results <- sharedResult{layer: "L2", items: items, err: err}
 	}()
 	go func() {
-		items, err := p.recallL3(ctx, request)
+		items, err := p.recallL3(sharedCtx, request)
 		results <- sharedResult{layer: "L3", items: items, err: err}
 	}()
 
 	shared := make(map[string]sharedResult, 2)
+collect:
 	for range 2 {
-		result := <-results
-		shared[result.layer] = result
+		select {
+		case result := <-results:
+			shared[result.layer] = result
+		case <-sharedCtx.Done():
+			break collect
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return model.ContextBundle{}, err
 	}
 	for _, layer := range []string{"L2", "L3"} {
-		result := shared[layer]
-		if result.err != nil {
+		result, ready := shared[layer]
+		if !ready || result.err != nil {
 			bundle.Partial = true
 			bundle.Warnings = append(bundle.Warnings, fmt.Sprintf("%s recall unavailable", result.layer))
 			continue
@@ -303,7 +312,8 @@ func (p *Provider) recallL2(ctx context.Context, request model.RecallRequest, li
 	body := recallScopeBody(request)
 	var listed struct {
 		Entries []struct {
-			Path string `json:"path"`
+			Path    string `json:"path"`
+			Summary string `json:"summary"`
 		} `json:"entries"`
 	}
 	if err := p.client.post(ctx, "/v3/scenario/ls", body, &listed); err != nil {
@@ -314,6 +324,14 @@ func (p *Provider) recallL2(ctx context.Context, request model.RecallRequest, li
 	for _, entry := range listed.Entries {
 		if entry.Path == "" || strings.HasSuffix(entry.Path, "/") || readAttempts >= limit {
 			continue
+		}
+		// Older MemoryCore versions omit summaries. Keep the bounded read
+		// fallback for those entries rather than requiring a new API.
+		if strings.TrimSpace(entry.Summary) != "" {
+			candidate := model.ContextItem{Text: entry.Path + " " + entry.Summary}
+			if len(memorycontext.Select(request.Query, []model.ContextItem{candidate})) == 0 {
+				continue
+			}
 		}
 		readAttempts++
 		readBody := recallScopeBody(request)

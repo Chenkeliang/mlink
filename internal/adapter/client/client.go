@@ -30,6 +30,9 @@ type Client struct {
 }
 
 func (c Client) Recall(ctx context.Context, input broker.RecallInput) (model.ContextBundle, error) {
+	if strings.TrimSpace(input.Query) == "" {
+		return model.ContextBundle{}, nil
+	}
 	input.AdapterID = c.AdapterID
 	requestCtx := ctx
 	cancel := func() {}

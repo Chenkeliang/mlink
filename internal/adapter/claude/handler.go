@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"mlink/internal/memorycontext"
 	"mlink/internal/broker"
+	"mlink/internal/memorycontext"
 	"mlink/internal/model"
 )
 
@@ -26,6 +26,7 @@ type Client interface {
 // Code emits no turn_id; prompt_id correlates a user prompt with every later
 // event of the same turn and is absent before the first prompt of a session.
 type hookInput struct {
+	CWD                  string  `json:"cwd"`
 	SessionID            string  `json:"session_id"`
 	PromptID             string  `json:"prompt_id"`
 	HookEventName        string  `json:"hook_event_name"`
@@ -48,7 +49,7 @@ func Handle(ctx context.Context, eventName string, stdin io.Reader, stdout io.Wr
 	}
 	switch eventName {
 	case "SessionStart":
-		bundle := recallFailOpen(ctx, client, broker.RecallInput{Query: "relevant user preferences and active project context"})
+		bundle := recallFailOpen(ctx, client, broker.RecallInput{Query: memorycontext.ProjectQuery(input.CWD)})
 		return writeContextOutput(stdout, eventName, bundle)
 	case "UserPromptSubmit":
 		if strings.TrimSpace(input.Prompt) == "" {

@@ -26,7 +26,8 @@ import (
 )
 
 const (
-	MemoryCoreImageReference = "agentmemory/memory-core@sha256:9798254a8cc06276b7c5b3c19df49f136fae25d579564e1f01f9c4b9b8cd2d11"
+	MemoryCoreImageReference = "agentmemory/memory-core@sha256:8d8c72cc6eb9dd78665af65c7ca5cba8f266e54e620930e2826e078b1dd6c855"
+	previousMemoryCoreImage  = "agentmemory/memory-core@sha256:9798254a8cc06276b7c5b3c19df49f136fae25d579564e1f01f9c4b9b8cd2d11"
 	MemoryCoreContainerName  = "tdai-memory-core"
 	MemoryCoreVolumeName     = "tdai-memory-core-data"
 	MemoryCoreNetworkName    = "tdai-memory-stack"
@@ -222,7 +223,7 @@ func (deployment Deployment) inspect(ctx context.Context) (coreInspect, error) {
 }
 
 func (value coreInspect) compatible(layout DeploymentLayout) bool {
-	if value.Config.Image != MemoryCoreImageReference || value.Config.Labels["dev.mlink.component"] != "memory-core" {
+	if (value.Config.Image != MemoryCoreImageReference && value.Config.Image != previousMemoryCoreImage) || value.Config.Labels["dev.mlink.component"] != "memory-core" {
 		return false
 	}
 	volume := false

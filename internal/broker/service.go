@@ -7,6 +7,7 @@ import (
 
 	"mlink/internal/connection"
 	"mlink/internal/journal"
+	"mlink/internal/memorycontext"
 	"mlink/internal/model"
 	"mlink/internal/provider/host"
 )
@@ -79,7 +80,12 @@ func (s Service) Recall(ctx context.Context, route connection.RouteKey, idempote
 	if s.Provider == nil {
 		return model.ContextBundle{}, errors.New("Provider runtime is unavailable")
 	}
-	return s.Provider.Recall(ctx, route, host.CallMeta{IdempotencyKey: idempotencyKey}, request)
+	bundle, err := s.Provider.Recall(ctx, route, host.CallMeta{IdempotencyKey: idempotencyKey}, request)
+	if err != nil {
+		return model.ContextBundle{}, err
+	}
+	bundle.Items = memorycontext.Select(request.Query, bundle.Items)
+	return bundle, nil
 }
 
 func (s Service) Flush(ctx context.Context, adapterID, sessionID string) (int, error) {

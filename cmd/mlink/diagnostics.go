@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -180,9 +181,27 @@ func (runtime *runtimeApplication) Doctor(ctx context.Context, selected []app.Ag
 	}
 	report.Checks = append(report.Checks, runtime.checkQueue(ctx))
 	if status.Installed {
+		report.Checks = append(report.Checks, checkJournalWriter(ctx, runtime.paths.Journal))
 		report.Checks = append(report.Checks, runtime.checkWorkspaceLifecycle(ctx)...)
 	}
 	return report, nil
+}
+
+// Test write-lock availability from a separate connection. Never create the
+// database, change a row or commit a transaction during a diagnostic.
+func checkJournalWriter(ctx context.Context, path string) doctor.Check {
+	failed := doctor.Check{ID: "journal.writer", State: doctor.StateFailed, Code: "writer_unavailable"}
+	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw&_txlock=immediate&_pragma=busy_timeout(500)"}).String()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return failed
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil || tx.Rollback() != nil {
+		return failed
+	}
+	return doctor.Check{ID: "journal.writer", State: doctor.StatePassed, Code: "available"}
 }
 
 func (runtime *runtimeApplication) checkWorkspaceLifecycle(ctx context.Context) []doctor.Check {
@@ -494,8 +513,7 @@ func (runtime *runtimeApplication) checkCodex(ctx context.Context, activity map[
 	if err != nil {
 		return doctor.Check{ID: "codex.hook", State: doctor.StateFailed, Code: "config_conflict"}
 	}
-	desired, err := codex.DesiredHooksResource(content, path, runtime.paths.Binary)
-	if err != nil || !bytes.Equal(content, desired.Content) {
+	if !codex.HooksMatch(content, runtime.paths.Binary) {
 		return doctor.Check{ID: "codex.hook", State: doctor.StateFailed, Code: "config_conflict"}
 	}
 	if !activity["codex"] {

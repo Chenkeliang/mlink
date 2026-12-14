@@ -23,16 +23,18 @@ func (s Server) handleEndTurn(local bool) http.HandlerFunc {
 			writeAPIError(w, 400, "invalid_turn")
 			return
 		}
+		ctx, cancel := captureContext(r)
+		defer cancel()
 		if j, ok := s.Service.Journal.(interface {
 			EndObservation(context.Context, string, model.IdentityScope) error
 		}); ok {
-			if err := j.EndObservation(r.Context(), input.AdapterID, i); err != nil {
+			if err := j.EndObservation(ctx, input.AdapterID, i); err != nil {
 				writeAPIError(w, 503, "journal_unavailable")
 				return
 			}
 		}
 		if p, ok := s.Service.Provider.(userTurnObserver); ok {
-			if _, err := p.ObserveUserTurn(r.Context(), a.Route, host.CallMeta{IdempotencyKey: i.TurnID}, model.UserTurn{Identity: i, Ended: true}); err != nil {
+			if _, err := p.ObserveUserTurn(ctx, a.Route, host.CallMeta{IdempotencyKey: i.TurnID}, model.UserTurn{Identity: i, Ended: true}); err != nil {
 				writeAPIError(w, 503, "provider_unavailable")
 				return
 			}

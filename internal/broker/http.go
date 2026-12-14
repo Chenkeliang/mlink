@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -138,6 +139,13 @@ func (s Server) handleRecall(local bool) http.HandlerFunc {
 	}
 }
 
+// Hooks have short timeouts and may disconnect as soon as their work is
+// done. Only detach after decoding and authorizing the complete submission.
+// Query cancellation and authorization still follow the client lifetime.
+func captureContext(request *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(request.Context()), 5*time.Second)
+}
+
 func (s Server) handleTurn(local bool) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
 		var input TurnInput
@@ -149,7 +157,15 @@ func (s Server) handleTurn(local bool) http.HandlerFunc {
 			s.writeAuthorizationError(response, err)
 			return
 		}
-		receipt, err := s.Service.SubmitTurn(request.Context(), journal.Envelope{
+		for _, m := range input.Messages {
+			if strings.TrimSpace(m.Content) == "" || (m.Role != "user" && m.Role != "assistant") {
+				writeAPIError(response, http.StatusBadRequest, "invalid_message")
+				return
+			}
+		}
+		ctx, cancel := captureContext(request)
+		defer cancel()
+		receipt, err := s.Service.SubmitTurn(ctx, journal.Envelope{
 			AdapterID: input.AdapterID,
 			Route:     authorization.Route,
 			Turn: model.Turn{
@@ -170,6 +186,7 @@ func (s Server) handleTurn(local bool) http.HandlerFunc {
 				writeAPIError(response, http.StatusConflict, "turn_conflict")
 				return
 			}
+			log.Printf("journal turn failed adapter=%q error=%s", input.AdapterID, journal.FailureCode(err))
 			writeAPIError(response, http.StatusServiceUnavailable, "journal_unavailable")
 			return
 		}
@@ -204,12 +221,15 @@ func (s Server) handleFragment(local bool) http.HandlerFunc {
 			Content:     input.Content,
 			OccurredAt:  input.OccurredAt,
 		}
-		err = s.Service.SubmitFragment(request.Context(), fragment)
+		ctx, cancel := captureContext(request)
+		defer cancel()
+		err = s.Service.SubmitFragment(ctx, fragment)
 		if err != nil {
 			if errors.Is(err, journal.ErrTurnConflict) {
 				writeAPIError(response, http.StatusConflict, "turn_conflict")
 				return
 			}
+			log.Printf("journal fragment failed adapter=%q error=%s", input.AdapterID, journal.FailureCode(err))
 			writeAPIError(response, http.StatusServiceUnavailable, "journal_unavailable")
 			return
 		}
@@ -236,7 +256,9 @@ func (s Server) handleFlush(local bool) http.HandlerFunc {
 			s.writeAuthorizationError(response, err)
 			return
 		}
-		pending, err := s.Service.FinalizeSession(request.Context(), journal.FinalizationRequest{
+		ctx, cancel := captureContext(request)
+		defer cancel()
+		pending, err := s.Service.FinalizeSession(ctx, journal.FinalizationRequest{
 			AdapterID: input.AdapterID,
 			Route:     authorization.Route,
 			Identity: model.IdentityScope{

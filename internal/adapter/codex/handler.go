@@ -24,6 +24,7 @@ type Client interface {
 }
 
 type hookInput struct {
+	CWD                  string  `json:"cwd"`
 	SessionID            string  `json:"session_id"`
 	TurnID               string  `json:"turn_id"`
 	HookEventName        string  `json:"hook_event_name"`
@@ -53,7 +54,8 @@ func Handle(ctx context.Context, eventName string, stdin io.Reader, stdout io.Wr
 	}
 	switch eventName {
 	case "SessionStart":
-		bundle := recallFailOpen(ctx, client, broker.RecallInput{Query: "relevant user preferences and active project context"})
+		query := memorycontext.ProjectQuery(input.CWD)
+		bundle := recallFailOpen(ctx, client, broker.RecallInput{Query: query})
 		return writeContextOutput(stdout, eventName, bundle)
 	case "UserPromptSubmit":
 		if strings.TrimSpace(input.TurnID) == "" || strings.TrimSpace(input.Prompt) == "" {

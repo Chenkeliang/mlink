@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"mlink/internal/install"
@@ -59,6 +60,38 @@ func PlanHooks(existing []byte, binaryPath string) ([]byte, error) {
 		hooks[event] = append(hooks[event], encoded)
 	}
 	return encodeHookDocument(document, hooks)
+}
+
+// HooksMatch ignores JSON formatting and the position of unrelated hooks.
+// Extra or duplicate commands in an owned matcher still constitute drift.
+func HooksMatch(content []byte, binary string) bool {
+	_, actual, err := parseHookDocument(content)
+	if err != nil {
+		return false
+	}
+	plan, err := PlanHooks(nil, binary)
+	if err != nil {
+		return false
+	}
+	_, expected, err := parseHookDocument(plan)
+	if err != nil {
+		return false
+	}
+	for _, event := range codexEvents {
+		if countOwnedHooks(actual[event], event) != 1 {
+			return false
+		}
+		for _, entry := range actual[event] {
+			if !isOwnedHook(entry, event) {
+				continue
+			}
+			var got, want any
+			if json.Unmarshal(entry, &got) != nil || json.Unmarshal(expected[event][0], &want) != nil || !reflect.DeepEqual(got, want) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func RemoveOwnedHooks(existing []byte) ([]byte, error) {

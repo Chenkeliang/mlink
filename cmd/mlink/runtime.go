@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -489,6 +490,7 @@ func privateListener(address string) (net.Listener, error) {
 }
 
 func runDeliveryWorker(ctx context.Context, worker broker.Worker) {
+	var lastError time.Time
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -496,7 +498,10 @@ func runDeliveryWorker(ctx context.Context, worker broker.Worker) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = worker.DrainOne(ctx)
+			if err := worker.DrainOne(ctx); err != nil && ctx.Err() == nil && time.Since(lastError) >= time.Minute {
+				log.Printf("journal delivery failed error=%s", journal.FailureCode(err))
+				lastError = time.Now()
+			}
 		}
 	}
 }

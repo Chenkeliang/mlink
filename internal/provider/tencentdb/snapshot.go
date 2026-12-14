@@ -65,7 +65,7 @@ func (driver SnapshotDriver) Detect(ctx context.Context) (lifecycle.SnapshotSour
 	if err != nil {
 		return lifecycle.SnapshotSource{}, errors.New("inspect MemoryCore snapshot source")
 	}
-	if core.Config.Image != MemoryCoreImageReference {
+	if core.Config.Image != MemoryCoreImageReference && core.Config.Image != previousMemoryCoreImage {
 		return lifecycle.SnapshotSource{}, errors.New("MemoryCore snapshot source image is incompatible")
 	}
 	coreMount := false
@@ -169,7 +169,9 @@ func (driver SnapshotDriver) StreamSection(ctx context.Context, request lifecycl
 
 func (driver SnapshotDriver) PlanRestore(ctx context.Context, request lifecycle.RestoreRequest, provider workspacebackup.ProviderManifest) (install.ChangeSet, error) {
 	if driver.Target == nil || request.ProviderID != providerID || provider.ProviderID != providerID || provider.DriverVersion != SnapshotDriverVersion ||
-		provider.InstanceID == "" || provider.CoreImageDigest != imageDigestReference(MemoryCoreImageReference) || provider.HubImageDigest != imageDigestReference(panel.ImageReference) {
+		provider.InstanceID == "" ||
+		(provider.CoreImageDigest != imageDigestReference(MemoryCoreImageReference) && provider.CoreImageDigest != imageDigestReference(previousMemoryCoreImage)) ||
+		provider.HubImageDigest != imageDigestReference(panel.ImageReference) {
 		return install.ChangeSet{}, errors.New("compatible TencentDB restore request and manifest are required")
 	}
 	if request.CoreContainer == "" || request.CoreVolume == "" || request.KnowledgeVolume == "" || request.CoreNetwork == "" {
