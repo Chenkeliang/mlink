@@ -57,6 +57,7 @@ type Authorization struct {
 	Grant              Grant
 	Route              connection.RouteKey
 	Identity           identity.ResolvedIdentity
+	DedicatedAgent     bool
 	IncludeAgentShared bool
 }
 
@@ -206,7 +207,9 @@ func (a Authorizer) resolveControlPlane(ctx context.Context, grant Grant, extern
 			Fingerprint: intent.PrincipalFingerprint, RouteKind: string(intent.Kind), DisplayLabel: displayLabel,
 		})
 		if err != nil || mapping.State != "active" || mapping.RouteKind != string(intent.Kind) ||
-			mapping.BackendUserID != control.OwnerUserID || mapping.BackendTeamID != control.OwnerTeamID || strings.TrimSpace(mapping.BackendAgentID) == "" {
+			mapping.Fingerprint != intent.PrincipalFingerprint || mapping.BackendAgentID == control.OwnerAgentID ||
+			strings.TrimSpace(mapping.BackendAgentID) != mapping.BackendAgentID ||
+			mapping.BackendUserID != control.OwnerUserID || mapping.BackendTeamID != control.OwnerTeamID || mapping.BackendAgentID == "" {
 			return Authorization{}, ErrForbidden
 		}
 		resolved.AgentID = mapping.BackendAgentID
@@ -223,7 +226,8 @@ func (a Authorizer) resolveControlPlane(ctx context.Context, grant Grant, extern
 		ConnectionID: connectionConfig.ID, ProviderID: connectionConfig.ProviderID,
 		ProviderVersion: connectionConfig.ProviderVersion, ConfigRevision: connectionConfig.ConfigRevision,
 	}
-	return Authorization{Grant: grant, Route: route, Identity: resolved, IncludeAgentShared: resolved.IncludeAgentShared}, nil
+	return Authorization{Grant: grant, Route: route, Identity: resolved, IncludeAgentShared: resolved.IncludeAgentShared,
+		DedicatedAgent: intent.Kind == identity.RoutePrivate || intent.Kind == identity.RouteGroup}, nil
 }
 
 func (a Authorizer) CanonicalTurnID(actorDigest, incomingTurnID string) string {

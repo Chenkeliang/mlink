@@ -47,10 +47,10 @@ func TestRecallRanksSkillPurposeBeforeIncidentalBodyMatches(t *testing.T) {
 				t.Error("search must consider candidates beyond the two injected skills")
 			}
 			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[
-			{"skill_id":"incidental-a","name":"cli-upgrade","description":"检查命令行版本","version":1,"score":18},
-			{"skill_id":"incidental-b","name":"refund-audit","description":"支付退款核查","version":1,"score":17},
-			{"skill_id":"incidental-c","name":"warehouse-query","description":"仓库库存查询","version":1,"score":16},
-			{"skill_id":"memory-cost","name":"memory-extraction-cost","description":"记忆抽取 token 消耗排查","version":1,"score":15}]}}`))
+			{"team_id":"team","owner_agent_id":"agent","owner_user_id":"user","skill_id":"incidental-a","name":"cli-upgrade","description":"检查命令行版本","version":1,"score":18},
+			{"team_id":"team","owner_agent_id":"agent","owner_user_id":"user","skill_id":"incidental-b","name":"refund-audit","description":"支付退款核查","version":1,"score":17},
+			{"team_id":"team","owner_agent_id":"agent","owner_user_id":"user","skill_id":"incidental-c","name":"warehouse-query","description":"仓库库存查询","version":1,"score":16},
+			{"team_id":"team","owner_agent_id":"agent","owner_user_id":"user","skill_id":"memory-cost","name":"memory-extraction-cost","description":"记忆抽取 token 消耗排查","version":1,"score":15}]}}`))
 		case "/v3/skill/get":
 			getCalls.Add(1)
 			var body map[string]any
@@ -59,7 +59,7 @@ func TestRecallRanksSkillPurposeBeforeIncidentalBodyMatches(t *testing.T) {
 			if body["skill_id"] == "memory-cost" {
 				content = "记忆抽取应先检查批次与输入大小。"
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]any{"content": content}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]any{"skill_id": body["skill_id"], "version": body["version"], "team_id": "team", "owner_agent_id": "agent", "owner_user_id": "user", "content": content}})
 		case "/v3/atomic/search":
 			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"id":"fact","content":"当前抽取间隔为一小时"}]}}`))
 		}
@@ -69,7 +69,7 @@ func TestRecallRanksSkillPurposeBeforeIncidentalBodyMatches(t *testing.T) {
 	p.enableSkills(time.Hour)
 	bundle, err := p.Recall(context.Background(), model.RecallRequest{
 		Identity: model.IdentityScope{TenantID: "team", AgentID: "agent", UserID: "user"},
-		Query:    "这个记忆抽取 token 消耗怎么降低？",
+		Query:    "这个记忆抽取 token 消耗怎么降低？", IncludeAgentShared: true, MaxItems: 2,
 	})
 	if err != nil {
 		t.Fatal(err)

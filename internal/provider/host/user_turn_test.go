@@ -19,9 +19,9 @@ func TestBundledProcessObservesCorrectionWithoutCompletedTurn(t *testing.T) {
 		case "/health":
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 		case "/v3/skill/search":
-			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"skill_id":"old-rule","version":2}]}}`))
+			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"team_id":"team","owner_agent_id":"agent","owner_user_id":"user","skill_id":"old-rule","version":2}]}}`))
 		case "/v3/skill/get":
-			_, _ = w.Write([]byte(`{"code":0,"data":{"content":"old rule"}}`))
+			_, _ = w.Write([]byte(`{"code":0,"data":{"team_id":"team","owner_agent_id":"agent","owner_user_id":"user","skill_id":"old-rule","version":2,"content":"old rule"}}`))
 		case "/v3/skill/conversation/add":
 			_, _ = w.Write([]byte(`{"code":0,"data":{"status":"buffered"}}`))
 		case "/v3/skill/conversation/force-archive":

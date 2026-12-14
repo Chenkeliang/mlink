@@ -70,9 +70,9 @@ func TestExplicitCorrectionSubmitsBeforeTurnCompletionWithProvenance(t *testing.
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v3/skill/search":
-			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"skill_id":"skl-old","version":2}]}}`))
+			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"team_id":"team","owner_agent_id":"agent","owner_user_id":"user","skill_id":"skl-old","version":2}]}}`))
 		case "/v3/skill/get":
-			_, _ = w.Write([]byte(`{"code":0,"data":{"content":"Historical rule: never use /ops/exec"}}`))
+			_, _ = w.Write([]byte(`{"code":0,"data":{"team_id":"team","owner_agent_id":"agent","owner_user_id":"user","skill_id":"skl-old","version":2,"content":"Historical rule: never use /ops/exec"}}`))
 		case "/v3/skill/conversation/add":
 			_ = json.NewDecoder(r.Body).Decode(&submitted)
 			_, _ = w.Write([]byte(`{"code":0,"data":{"status":"buffered"}}`))

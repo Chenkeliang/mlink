@@ -97,8 +97,10 @@ The Broker is the runtime policy boundary. Agent-side adapters never receive the
 |---|---|---|---|
 | Local owner in Codex / Cursor / Pi | Core-generated Owner | Agent conversation | L1 + L2 + L3 |
 | Owner in Hermes DM | stable Feishu binding → Owner | DM conversation | L1 + L2 + L3 |
-| Another Hermes DM user | stable principal → dynamic Agent | DM conversation | isolated L1 |
-| Feishu group | stable group principal → dynamic Agent | group or topic ID | isolated L1 |
+| Another Hermes DM user | stable principal → dynamic Agent | DM conversation | Dedicated DM Agent · L1 / L2 / L3 / Skill |
+| Feishu group | stable group principal → dynamic Agent | group or topic ID | Dedicated group Agent · L1 / L2 / L3 / Skill |
+
+Only verified dynamic mappings enable dedicated recall. Group topics share group memory but use separate sessions. Legacy user-only routes stay limited to L1.
 
 Raw Feishu IDs stay in Keychain-backed bindings or are reduced to HMAC fingerprints. A display-name change does not create a new memory identity.
 

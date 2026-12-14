@@ -360,7 +360,7 @@ func (s *processSession) Recall(ctx context.Context, _ CallMeta, request model.R
 	if !containsString(descriptor.Scopes, string(model.ScopeUser)) {
 		return model.ContextBundle{}, errors.New("recall requires provider user scope")
 	}
-	if request.IncludeAgentShared && !containsString(descriptor.Scopes, string(model.ScopeAgent)) {
+	if request.AllowsAgentScope() && !containsString(descriptor.Scopes, string(model.ScopeAgent)) {
 		return model.ContextBundle{}, errors.New("shared recall requires provider agent scope")
 	}
 	callCtx, cancel := withDefaultDeadline(ctx, recallTimeout)
@@ -382,7 +382,7 @@ func (s *processSession) Recall(ctx context.Context, _ CallMeta, request model.R
 	}
 	var result model.ContextBundle
 	allowedScopes := []string{string(model.ScopeUser)}
-	if request.IncludeAgentShared {
+	if request.AllowsAgentScope() {
 		allowedScopes = append(allowedScopes, string(model.ScopeAgent))
 	}
 	if err := protocol.DecodeParams(message.Result, &result); err != nil ||

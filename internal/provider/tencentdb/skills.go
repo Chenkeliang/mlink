@@ -111,11 +111,18 @@ func (s *skillLifecycle) recall(ctx context.Context, request model.RecallRequest
 	return s.recallCandidates(ctx, request, limit, limit)
 }
 
+type skillIdentity struct {
+	TeamID       string `json:"team_id"`
+	OwnerAgentID string `json:"owner_agent_id"`
+	OwnerUserID  string `json:"owner_user_id"`
+	SkillID      string `json:"skill_id"`
+	Version      int    `json:"version"`
+}
+
 type skillSearchHit struct {
-	SkillID     string  `json:"skill_id"`
+	skillIdentity
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
-	Version     int     `json:"version"`
 	CreatedAtMS int64   `json:"created_at_ms"`
 	UpdatedAtMS int64   `json:"updated_at_ms"`
 	Score       float64 `json:"score"`
@@ -143,8 +150,15 @@ func (s *skillLifecycle) recallCandidates(ctx context.Context, request model.Rec
 	}
 	items := make([]model.ContextItem, 0, min(limit, len(searched.Items)))
 	for _, hit := range searched.Items {
-		if len(items) >= limit || strings.TrimSpace(hit.SkillID) == "" {
+		if len(items) >= limit {
 			break
+		}
+		// Skill reads may be team-wide. Check ownership before fetching a
+		// version and again before using it, including correction lookups.
+		if strings.TrimSpace(hit.SkillID) == "" || hit.Version < 1 ||
+			hit.TeamID != request.Identity.TenantID || hit.OwnerAgentID != request.Identity.AgentID ||
+			hit.OwnerUserID != request.Identity.UserID {
+			continue
 		}
 		getBody := map[string]any{
 			"team_id":          request.Identity.TenantID,
@@ -156,12 +170,13 @@ func (s *skillLifecycle) recallCandidates(ctx context.Context, request model.Rec
 			"include_manifest": false,
 		}
 		var detail struct {
+			skillIdentity
 			Content string `json:"content"`
 		}
 		if err := s.client.post(ctx, "/v3/skill/get", getBody, &detail); err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(detail.Content) == "" {
+		if detail.skillIdentity != hit.skillIdentity || strings.TrimSpace(detail.Content) == "" {
 			continue
 		}
 		score := hit.Score

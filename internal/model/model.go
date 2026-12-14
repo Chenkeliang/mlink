@@ -85,6 +85,12 @@ type RecallRequest struct {
 	Query              string        `json:"query"`
 	MaxItems           int           `json:"max_items"`
 	IncludeAgentShared bool          `json:"include_agent_shared"`
+	// DedicatedAgent is granted by the Broker for a verified individual or group mapping.
+	DedicatedAgent bool `json:"dedicated_agent,omitempty"`
+}
+
+func (r RecallRequest) AllowsAgentScope() bool {
+	return r.IncludeAgentShared || r.DedicatedAgent
 }
 
 type ContextItem struct {

@@ -95,7 +95,7 @@ func TestServerHandlerLifecycle(t *testing.T) {
 	if err := handler.Shutdown(context.Background(), protocol.ShutdownParams{}); err != nil {
 		t.Fatalf("Shutdown() error = %v", err)
 	}
-	if healthCalls != 1 || captureCalls != 1 || recallCalls != 1 || skillCaptureCalls != 1 || skillRecallCalls != 1 || archiveCalls != 1 {
+	if healthCalls != 1 || captureCalls != 1 || recallCalls != 1 || skillCaptureCalls != 1 || skillRecallCalls != 0 || archiveCalls != 1 {
 		t.Fatalf("backend calls health/capture/recall/skill-capture/skill-recall/archive = %d/%d/%d/%d/%d/%d", healthCalls, captureCalls, recallCalls, skillCaptureCalls, skillRecallCalls, archiveCalls)
 	}
 }

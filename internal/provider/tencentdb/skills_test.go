@@ -267,18 +267,25 @@ func TestSkillRecallReturnsFullAgentOwnedContentBeforeL1(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/v3/scenario/ls", "/v3/core/read":
+			_, _ = w.Write([]byte(`{"code":0,"data":{}}`))
 		case "/v3/skill/search":
 			if err := json.NewDecoder(r.Body).Decode(&searchBody); err != nil {
 				t.Fatal(err)
 			}
-			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"skill_id":"skill-a","name":"workflow","version":2,"created_at_ms":1789200000000,"updated_at_ms":1789280000000,"score":0.95}]}}`))
+			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[
+				{"skill_id":"foreign","team_id":"team-a","owner_agent_id":"agent-b","owner_user_id":"user-a","name":"workflow","version":2},
+				{"skill_id":"skill-a","team_id":"team-a","owner_agent_id":"agent-a","owner_user_id":"user-a","name":"workflow","version":2,"created_at_ms":1789200000000,"updated_at_ms":1789280000000,"score":0.95}]}}`))
 		case "/v3/skill/get":
 			if err := json.NewDecoder(r.Body).Decode(&getBody); err != nil {
 				t.Fatal(err)
 			}
-			_, _ = w.Write([]byte(`{"code":0,"data":{"skill_id":"skill-a","version":2,"content":"---\nname: workflow\ndescription: confirmed\n---\nUse /ops/exec after confirmation."}}`))
+			if getBody["skill_id"] != "skill-a" {
+				t.Error("attempted to fetch a different Agent's skill")
+			}
+			_, _ = w.Write([]byte(`{"code":0,"data":{"skill_id":"skill-a","team_id":"team-a","owner_agent_id":"agent-a","owner_user_id":"user-a","version":2,"content":"---\nname: workflow\ndescription: confirmed\n---\nUse /ops/exec after confirmation."}}`))
 		case "/v3/atomic/search":
-			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"id":"memory-a","type":"instruction","content":"ordinary memory"}]}}`))
+			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"id":"memory-a","team_id":"team-a","agent_id":"agent-a","user_id":"user-a","type":"instruction","content":"ordinary memory"}]}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -289,7 +296,7 @@ func TestSkillRecallReturnsFullAgentOwnedContentBeforeL1(t *testing.T) {
 	provider.enableSkills(time.Minute)
 	bundle, err := provider.Recall(context.Background(), model.RecallRequest{
 		Identity: model.IdentityScope{TenantID: "team-a", UserID: "user-a", AgentID: "agent-a", SessionID: "session-current"},
-		Query:    "confirmed workflow", MaxItems: 5,
+		Query:    "confirmed workflow", MaxItems: 5, DedicatedAgent: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -317,6 +324,8 @@ func TestSkillRecallFailsOpenToOrdinaryMemory(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/v3/scenario/ls", "/v3/core/read":
+			_, _ = w.Write([]byte(`{"code":0,"data":{}}`))
 		case "/v3/skill/search":
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"code":404,"message":"unsupported"}`))
@@ -332,7 +341,7 @@ func TestSkillRecallFailsOpenToOrdinaryMemory(t *testing.T) {
 	provider.enableSkills(time.Minute)
 	bundle, err := provider.Recall(context.Background(), model.RecallRequest{
 		Identity: model.IdentityScope{TenantID: "team-a", UserID: "user-a", AgentID: "agent-a"},
-		Query:    "ordinary", MaxItems: 5,
+		Query:    "ordinary", MaxItems: 5, IncludeAgentShared: true,
 	})
 	if err != nil {
 		t.Fatal(err)

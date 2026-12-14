@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -129,10 +130,16 @@ func (p *Provider) Recall(ctx context.Context, request model.RecallRequest) (mod
 		l1Results <- recallResult{items: items, err: err}
 	}()
 	var skillResults chan recallResult
-	if p.skills != nil {
+	if p.skills != nil && request.AllowsAgentScope() {
+		skillCtx := ctx
+		if request.DedicatedAgent {
+			var cancel context.CancelFunc
+			skillCtx, cancel = context.WithTimeout(ctx, 300*time.Millisecond)
+			defer cancel()
+		}
 		skillResults = make(chan recallResult, 1)
 		go func() {
-			items, err := p.skills.recallCandidates(ctx, request, min(limit, maximumSkillRecallItems), 20)
+			items, err := p.skills.recallCandidates(skillCtx, request, min(limit, maximumSkillRecallItems), 20)
 			skillResults <- recallResult{items: items, err: err}
 		}()
 	}
@@ -146,15 +153,20 @@ func (p *Provider) Recall(ctx context.Context, request model.RecallRequest) (mod
 	}
 	bundle := model.ContextBundle{}
 	seen := make(map[string]struct{}, limit)
+	// Keep room for each layer of a dedicated space, even on a full L1 page.
+	primaryLimit := limit
+	if request.DedicatedAgent && limit >= 4 {
+		primaryLimit -= 2
+	}
 	firstSkill := min(1, len(skills.items))
 	appendUniqueItems(&bundle, seen, skills.items[:firstSkill], limit)
-	appendUniqueItems(&bundle, seen, l1.items, limit)
-	appendUniqueItems(&bundle, seen, skills.items[firstSkill:], limit)
+	appendUniqueItems(&bundle, seen, l1.items, primaryLimit)
+	appendUniqueItems(&bundle, seen, skills.items[firstSkill:], primaryLimit)
 	if skills.err != nil {
 		bundle.Partial = true
 		bundle.Warnings = append(bundle.Warnings, "Skill recall unavailable")
 	}
-	if !request.IncludeAgentShared || len(bundle.Items) >= limit {
+	if !request.AllowsAgentScope() || len(bundle.Items) >= limit {
 		return bundle, nil
 	}
 
@@ -198,9 +210,29 @@ collect:
 			bundle.Warnings = append(bundle.Warnings, fmt.Sprintf("%s recall unavailable", result.layer))
 			continue
 		}
-		appendUniqueItems(&bundle, seen, result.items, limit)
+		layerLimit := limit
+		if request.DedicatedAgent && layer == "L2" && len(shared["L3"].items) > 0 && remaining > 1 {
+			layerLimit--
+		}
+		appendUniqueItems(&bundle, seen, result.items, layerLimit)
+	}
+	if primaryLimit < limit {
+		appendUniqueItems(&bundle, seen, l1.items, limit)
+		appendUniqueItems(&bundle, seen, skills.items, limit)
 	}
 	return bundle, nil
+}
+
+type memoryOrigin struct {
+	TeamID  string `json:"team_id"`
+	AgentID string `json:"agent_id"`
+}
+
+func (o memoryOrigin) matches(r model.RecallRequest) bool {
+	if !r.DedicatedAgent && o.TeamID == "" && o.AgentID == "" {
+		return true
+	}
+	return o.TeamID == r.Identity.TenantID && o.AgentID == r.Identity.AgentID
 }
 
 func (p *Provider) recallL1(ctx context.Context, request model.RecallRequest, limit int) ([]model.ContextItem, error) {
@@ -209,6 +241,8 @@ func (p *Provider) recallL1(ctx context.Context, request model.RecallRequest, li
 	body["limit"] = limit
 	var response struct {
 		Items []struct {
+			memoryOrigin
+			UserID    string   `json:"user_id"`
 			ID        string   `json:"id"`
 			Type      string   `json:"type"`
 			Content   string   `json:"content"`
@@ -222,7 +256,8 @@ func (p *Provider) recallL1(ctx context.Context, request model.RecallRequest, li
 	}
 	items := make([]model.ContextItem, 0, len(response.Items))
 	for _, item := range response.Items {
-		if strings.TrimSpace(item.ID) == "" {
+		if !item.matches(request) || strings.TrimSpace(item.ID) == "" ||
+			((request.DedicatedAgent || item.UserID != "") && item.UserID != request.Identity.UserID) {
 			continue
 		}
 		items = append(items, model.ContextItem{
@@ -312,6 +347,7 @@ func (p *Provider) recallL2(ctx context.Context, request model.RecallRequest, li
 	body := recallScopeBody(request)
 	var listed struct {
 		Entries []struct {
+			memoryOrigin
 			Path    string `json:"path"`
 			Summary string `json:"summary"`
 		} `json:"entries"`
@@ -322,7 +358,7 @@ func (p *Provider) recallL2(ctx context.Context, request model.RecallRequest, li
 	items := make([]model.ContextItem, 0, len(listed.Entries))
 	readAttempts := 0
 	for _, entry := range listed.Entries {
-		if entry.Path == "" || strings.HasSuffix(entry.Path, "/") || readAttempts >= limit {
+		if !entry.matches(request) || !fs.ValidPath(entry.Path) || entry.Path == "." || strings.Contains(entry.Path, "\\") || readAttempts >= limit {
 			continue
 		}
 		// Older MemoryCore versions omit summaries. Keep the bounded read
@@ -337,6 +373,8 @@ func (p *Provider) recallL2(ctx context.Context, request model.RecallRequest, li
 		readBody := recallScopeBody(request)
 		readBody["path"] = entry.Path
 		var file struct {
+			memoryOrigin
+			Path      string `json:"path"`
 			Content   string `json:"content"`
 			CreatedAt string `json:"created_at"`
 			UpdatedAt string `json:"updated_at"`
@@ -344,7 +382,7 @@ func (p *Provider) recallL2(ctx context.Context, request model.RecallRequest, li
 		if err := p.client.post(ctx, "/v3/scenario/read", readBody, &file); err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(file.Content) == "" {
+		if !file.matches(request) || (request.DedicatedAgent && file.Path != entry.Path) || strings.TrimSpace(file.Content) == "" {
 			continue
 		}
 		items = append(items, model.ContextItem{
@@ -362,6 +400,7 @@ func (p *Provider) recallL2(ctx context.Context, request model.RecallRequest, li
 
 func (p *Provider) recallL3(ctx context.Context, request model.RecallRequest) ([]model.ContextItem, error) {
 	var file struct {
+		memoryOrigin
 		Content   string `json:"content"`
 		CreatedAt string `json:"created_at"`
 		UpdatedAt string `json:"updated_at"`
@@ -369,7 +408,7 @@ func (p *Provider) recallL3(ctx context.Context, request model.RecallRequest) ([
 	if err := p.client.post(ctx, "/v3/core/read", recallScopeBody(request), &file); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(file.Content) == "" {
+	if !file.matches(request) || strings.TrimSpace(file.Content) == "" {
 		return nil, nil
 	}
 	return []model.ContextItem{{

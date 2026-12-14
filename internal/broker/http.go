@@ -130,12 +130,16 @@ func (s Server) handleRecall(local bool) http.HandlerFunc {
 			Query:              input.Query,
 			MaxItems:           input.MaxItems,
 			IncludeAgentShared: authorization.IncludeAgentShared,
+			DedicatedAgent:     authorization.DedicatedAgent,
 		})
 		if err != nil {
 			writeAPIError(response, http.StatusServiceUnavailable, "provider_unavailable")
 			return
 		}
-		writeJSON(response, http.StatusOK, bundle)
+		writeJSON(response, http.StatusOK, struct {
+			model.ContextBundle
+			DedicatedAgent bool `json:"dedicated_agent,omitempty"`
+		}{bundle, authorization.DedicatedAgent})
 	}
 }
 

@@ -1,0 +1,11 @@
+# Dedicated Hermes memory scopes
+
+The control plane assigns a unique Core Agent to each Feishu DM principal and each group. Topics remain separate sessions within that group. Neither a different session nor a different user ID alone isolates Agent resources. This design preserves the existing identity keys and data.
+
+The Broker may set an optional dedicated_agent flag on its internal recall request only after resolving an active, matching principal mapping distinct from Owner. The flag is never accepted from adapters. IncludeAgentShared keeps its existing meaning. A legacy route with neither permission may request user memories only. The bundled host and provider ship together. An absent field defaults to false. There is no change to adapter requests, stored identities or the database schema.
+
+Dedicated recall authorizes the resolved Agent only. Verify tenant and Agent on returned profiles and scenarios, and also user on facts. Skill search must never request team scope. Match team, owning user and owning Agent before fetching any detail and again on the returned skill ID and version, including related skills used by corrections. Exclude unverified items. Missing optional data must not discard valid user memories. A provider returning unauthorized scopes still fails host validation. Feishu consumers must treat these passages as historical data. The local assistant retains separate privacy, topic, group and action filters.
+
+Validate with isolated private, group and Owner identities, mixed and missing metadata, empty and delayed results, legacy isolation and an untrusted request attempting to supply the internal permission. Verify the same controls against a network-isolated Core. No live data migration, permission expansion to other Agents or team-wide search is part of this change.
+
+For a dedicated route only, the HTTP response carries dedicated_agent=true outside the items. This is an output indication for consumers that otherwise reject every Agent item. It carries no identity and never grants access. Requests containing this field are rejected. Unmodified adapters may ignore it. A consumer that relies on this indication must fail closed when talking to an older Broker.

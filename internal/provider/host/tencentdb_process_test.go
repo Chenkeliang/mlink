@@ -118,7 +118,7 @@ func TestBundledTencentDBProviderProcess(t *testing.T) {
 	mu.Lock()
 	gotPaths := append([]string(nil), paths...)
 	mu.Unlock()
-	wantPaths := []string{"GET /health", "POST /v3/conversation/add", "POST /v3/skill/conversation/add", "POST /v3/skill/conversation/force-archive", "POST /v3/skill/search", "POST /v3/atomic/search"}
+	wantPaths := []string{"GET /health", "POST /v3/conversation/add", "POST /v3/skill/conversation/add", "POST /v3/skill/conversation/force-archive", "POST /v3/atomic/search"}
 	if len(gotPaths) != len(wantPaths) {
 		t.Fatalf("backend paths = %#v, want %#v", gotPaths, wantPaths)
 	}

@@ -97,8 +97,10 @@ Broker 是运行时策略边界。Agent 侧 Hook、Extension 与 MCP 不会拿�
 |---|---|---|---|
 | 本机 Owner：Codex / Cursor / Pi | Core 生成的 Owner | Agent 会话 | L1 + L2 + L3 |
 | Owner 的 Hermes 私聊 | 稳定飞书绑定 → Owner | 私聊会话 | L1 + L2 + L3 |
-| 其他 Hermes 私聊用户 | 稳定主体 → 动态 Agent | 私聊会话 | 隔离 L1 |
-| 飞书群聊 | 稳定群主体 → 动态 Agent | 群 ID 或话题 ID | 隔离 L1 |
+| 其他 Hermes 私聊用户 | 稳定主体 → 动态 Agent | 私聊会话 | 私聊专属 Agent · L1 / L2 / L3 / Skill |
+| 飞书群聊 | 稳定群主体 → 动态 Agent | 群 ID 或话题 ID | 群聊专属 Agent · L1 / L2 / L3 / Skill |
+
+只有通过身份和归属校验的动态映射才能使用专属记忆。同群不同话题的会话分开，群记忆共用。旧版仅允许用户记忆的路径仍只召回 L1。
 
 飞书原始 ID 只保存在 Keychain 保护的 Binding 中，或被转换为 HMAC 指纹。修改显示名称不会创建新的记忆身份。
 

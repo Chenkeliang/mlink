@@ -105,12 +105,22 @@ func TestHermesHTTPRoutesThroughDynamicAgentMappings(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			before := len(provisioner.calls)
 			response := postBrokerJSON(t, server.URL+"/v1/recall", "hermes-token", test.input)
-			response.Body.Close()
+			defer response.Body.Close()
+			var result struct {
+				DedicatedAgent *bool `json:"dedicated_agent"`
+			}
+			if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+				t.Fatal(err)
+			}
+			if (result.DedicatedAgent != nil) != test.wantProvisioned || (result.DedicatedAgent != nil && !*result.DedicatedAgent) {
+				t.Fatal("unexpected dedicated Agent indication")
+			}
 			if response.StatusCode != http.StatusOK {
 				t.Fatalf("status = %d", response.StatusCode)
 			}
 			got := provider.request
-			if got.Identity.AgentID != test.wantAgentID || got.Identity.UserID != "usr-owner-generated" || got.Identity.TenantID != "team-owner-generated" || got.IncludeAgentShared != test.wantShared {
+			if got.Identity.AgentID != test.wantAgentID || got.Identity.UserID != "usr-owner-generated" || got.Identity.TenantID != "team-owner-generated" ||
+				got.IncludeAgentShared != test.wantShared || got.DedicatedAgent != test.wantProvisioned {
 				t.Fatalf("request = %#v", got)
 			}
 			if (len(provisioner.calls) > before) != test.wantProvisioned {
